@@ -141,11 +141,16 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePlayRemote(item: SfxItem) {
+        val bearer = if (item.source == SfxSource.SFXMINT.displayName && sfxMintApiKey.value.isNotBlank()) {
+            sfxMintApiKey.value
+        } else null
         player.togglePlay(
             id = item.id,
             title = item.title,
             subtitle = "${item.source} • ${item.license}",
-            urlOrUri = item.previewUrl
+            urlOrUri = item.previewUrl,
+            fileExtension = item.fileExtension,
+            authBearerToken = bearer
         )
     }
 
