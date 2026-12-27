@@ -13,17 +13,30 @@ android {
         applicationId = "com.sarim.sfxvault"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        create("updatable") {
+            storeFile = file("sfxvault-updatable.jks")
+            storePassword = System.getenv("SFXV_STORE_PASS") ?: "sfxvault_sarim_2026"
+            keyAlias = System.getenv("SFXV_KEY_ALIAS") ?: "sfxvault"
+            keyPassword = System.getenv("SFXV_KEY_PASS") ?: "sfxvault_sarim_2026"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("updatable")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("updatable")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -67,7 +80,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Media3 ExoPlayer + OkHttp DataSource for fast, redirect-safe audio previews
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

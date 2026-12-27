@@ -15,14 +15,18 @@ import com.sarim.sfxvault.data.model.SfxSource
 import com.sarim.sfxvault.data.remote.SfxRepository
 import com.sarim.sfxvault.player.PlaybackUiState
 import com.sarim.sfxvault.player.SfxPreviewPlayer
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.Cache
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class SfxUiState(
@@ -41,15 +45,17 @@ data class SfxUiState(
 class SfxViewModel(application: Application) : AndroidViewModel(application) {
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .cache(Cache(File(application.cacheDir, "sfx_http_cache"), 25L * 1024 * 1024))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val prefs = VaultPreferences(application)
     private val repository = SfxRepository(httpClient)
     private val mediaSaver = MediaStoreSaver(application, httpClient)
-    private val player = SfxPreviewPlayer(application, viewModelScope)
+    private val player = SfxPreviewPlayer(application, httpClient, viewModelScope)
 
     val playbackState: StateFlow<PlaybackUiState> = player.state
 
@@ -67,6 +73,8 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(SfxUiState())
     val uiState: StateFlow<SfxUiState> = _uiState.asStateFlow()
+
+    private var searchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -103,22 +111,32 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.query.isBlank()) return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSearching = true, notices = emptyList()) }
-            val outcome = repository.search(
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isSearching = true, results = emptyList(), notices = emptyList())
+            }
+            val seenIds = LinkedHashSet<String>()
+            repository.searchProgressive(
                 query = state.query,
                 source = state.selectedSource,
                 durationFilter = state.durationFilter,
                 cc0Only = state.cc0Only,
                 freesoundApiKey = freesoundApiKey.value
             )
-            _uiState.update {
-                it.copy(
-                    isSearching = false,
-                    results = outcome.items,
-                    notices = outcome.notices
-                )
-            }
+                .onCompletion {
+                    _uiState.update { it.copy(isSearching = false) }
+                }
+                .collect { batch ->
+                    _uiState.update { cur ->
+                        val fresh = batch.items.filter { seenIds.add(it.id) }
+                        val newNotices = if (batch.notice != null) cur.notices + batch.notice else cur.notices
+                        cur.copy(
+                            results = if (fresh.isNotEmpty()) cur.results + fresh else cur.results,
+                            notices = newNotices
+                        )
+                    }
+                }
         }
     }
 

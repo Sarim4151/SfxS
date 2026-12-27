@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Assemble Debug APK
+    name: Assemble Updatable Debug APK
     runs-on: ubuntu-latest
 
     steps:

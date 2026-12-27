@@ -149,6 +149,6 @@ class MediaStoreSaver(
     }
 
     companion object {
-        const val USER_AGENT = "SfxVaultAndroid/1.1 (https://github.com/Sarim4151/SfxS)"
+        const val USER_AGENT = "SfxVaultAndroid/1.2 (https://github.com/Sarim4151/SfxS)"
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -262,7 +263,7 @@ private fun ExploreScreen(
                 imageVector = Icons.Rounded.GraphicEq,
                 contentDescription = null,
                 tint = StudioEmerald,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(30.dp)
             )
             Column {
                 Text(
@@ -272,9 +273,10 @@ private fun ExploreScreen(
                     color = StudioTextPrimary
                 )
                 Text(
-                    text = "5 free SFX engines • Direct save to Downloads/SFX",
+                    text = "By Sarim Siddiqui",
                     fontSize = 12.sp,
-                    color = StudioTextMuted
+                    fontWeight = FontWeight.Medium,
+                    color = StudioEmerald
                 )
             }
         }
@@ -384,7 +386,19 @@ private fun ExploreScreen(
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        // Subtle live loading bar while remaining sources trickle in
+        if (uiState.isSearching && uiState.results.isNotEmpty()) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .padding(bottom = 4.dp),
+                color = StudioEmerald,
+                trackColor = StudioSurface
+            )
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
 
         if (uiState.notices.isNotEmpty()) {
             uiState.notices.forEach { note ->
@@ -406,7 +420,7 @@ private fun ExploreScreen(
             }
         }
 
-        if (uiState.isSearching) {
+        if (uiState.isSearching && uiState.results.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = StudioEmerald)
             }
@@ -425,7 +439,7 @@ private fun ExploreScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Searches Openverse, SFXMint, Wikimedia & Archive.org with zero API keys.",
+                    text = "Tap a tag to stream-search Openverse, SFXMint, Wikimedia & Archive.org.",
                     color = StudioTextMuted,
                     fontSize = 12.sp
                 )
@@ -696,7 +710,6 @@ private fun SetupAndUrlScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
-        // Direct URL Downloader Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -751,7 +764,6 @@ private fun SetupAndUrlScreen(
             }
         }
 
-        // Default Save Folder Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -778,7 +790,6 @@ private fun SetupAndUrlScreen(
             }
         }
 
-        // Optional API Keys Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -833,7 +844,6 @@ private fun SetupAndUrlScreen(
             }
         }
 
-        // Quick Free Web SFX Libraries Directory
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -881,17 +891,25 @@ private fun MiniPlayerBar(
 ) {
     Surface(
         color = StudioSurfaceHigh,
-        border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, if (state.errorMessage != null) StudioCoral else StudioEmerald.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = StudioEmerald
-                    )
+                    if (state.isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = StudioEmerald
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = StudioEmerald
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
@@ -904,17 +922,20 @@ private fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = state.subtitle,
-                        color = StudioTextMuted,
+                        text = state.errorMessage ?: state.subtitle,
+                        color = if (state.errorMessage != null) StudioCoral else StudioTextMuted,
                         fontSize = 11.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = "${formatMs(state.positionMs)} / ${formatMs(state.durationMs)}",
-                    color = StudioTextMuted,
-                    fontSize = 11.sp
-                )
+                if (state.errorMessage == null) {
+                    Text(
+                        text = "${formatMs(state.positionMs)} / ${formatMs(state.durationMs)}",
+                        color = StudioTextMuted,
+                        fontSize = 11.sp
+                    )
+                }
                 IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close player", tint = StudioTextMuted)
                 }
