@@ -4,9 +4,11 @@ import kotlinx.serialization.Serializable
 
 enum class SfxSource(val displayName: String) {
     ALL("All"),
-    FREESOUND("Freesound"),
+    OPENVERSE("Openverse"),
+    SFXMINT("SFXMint"),
     WIKIMEDIA("Wikimedia"),
     ARCHIVE("Archive.org"),
+    FREESOUND("Freesound"),
     DIRECT_URL("Direct URL")
 }
 
@@ -31,7 +33,8 @@ data class SfxItem(
     val mimeType: String = "audio/mpeg",
     val fileExtension: String = "mp3",
     val tags: List<String> = emptyList(),
-    val pageUrl: String = ""
+    val pageUrl: String = "",
+    val attributionOverride: String = ""
 )
 
 @Serializable

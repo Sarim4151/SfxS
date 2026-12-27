@@ -31,6 +31,7 @@ class MediaStoreSaver(
         extension: String,
         mimeType: String,
         category: String,
+        authBearerToken: String? = null,
         onProgress: (Float) -> Unit
     ): SavedAudioResult = withContext(Dispatchers.IO) {
         val safeCategory = sanitizeSegment(category).ifBlank { "General" }
@@ -38,12 +39,14 @@ class MediaStoreSaver(
         val safeName = sanitizeSegment(rawTitle).ifBlank { "sfx_${System.currentTimeMillis()}" }
         val fileName = "${safeName.take(60)}_${System.currentTimeMillis() % 10000}.$ext"
 
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
-            .build()
+        if (!authBearerToken.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $authBearerToken")
+        }
 
-        httpClient.newCall(request).execute().use { response ->
+        httpClient.newCall(reqBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("Download failed (HTTP ${response.code})")
             }
@@ -146,6 +149,6 @@ class MediaStoreSaver(
     }
 
     companion object {
-        const val USER_AGENT = "SfxVaultAndroid/1.0 (https://github.com/Sarim4151/SfxVault)"
+        const val USER_AGENT = "SfxVaultAndroid/1.1 (https://github.com/Sarim4151/SfxS)"
     }
 }

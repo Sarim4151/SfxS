@@ -57,6 +57,10 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), ""
     )
 
+    val sfxMintApiKey: StateFlow<String> = prefs.sfxMintApiKey.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), ""
+    )
+
     val defaultCategory: StateFlow<String> = prefs.defaultCategory.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), "General"
     )
@@ -142,6 +146,10 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadItem(item: SfxItem, categoryOverride: String? = null) {
         val category = categoryOverride ?: defaultCategory.value
+        val bearer = if (item.source == SfxSource.SFXMINT.displayName && sfxMintApiKey.value.isNotBlank()) {
+            sfxMintApiKey.value
+        } else null
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(downloadStates = it.downloadStates + (item.id to DownloadState.Downloading(0.05f)))
@@ -153,6 +161,7 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
                     extension = item.fileExtension,
                     mimeType = item.mimeType,
                     category = category,
+                    authBearerToken = bearer,
                     onProgress = { prog ->
                         _uiState.update {
                             it.copy(
@@ -162,7 +171,9 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }.onSuccess { saved ->
-                val attribution = "${item.title} by ${item.author} (${item.license}) via ${item.source} ${item.pageUrl}".trim()
+                val attribution = item.attributionOverride.ifBlank {
+                    "${item.title} by ${item.author} (${item.license}) via ${item.source} ${item.pageUrl}".trim()
+                }
                 val record = DownloadedSfx(
                     id = item.id,
                     title = item.title,
@@ -234,10 +245,17 @@ class SfxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveApiKey(key: String) {
+    fun saveFreesoundApiKey(key: String) {
         viewModelScope.launch {
             prefs.saveFreesoundApiKey(key)
             _uiState.update { it.copy(snackbarMessage = "Freesound API key saved") }
+        }
+    }
+
+    fun saveSfxMintApiKey(key: String) {
+        viewModelScope.launch {
+            prefs.saveSfxMintApiKey(key)
+            _uiState.update { it.copy(snackbarMessage = "SFXMint API key saved") }
         }
     }
 

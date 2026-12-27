@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -95,6 +97,7 @@ import com.sarim.sfxvault.ui.theme.StudioSurface
 import com.sarim.sfxvault.ui.theme.StudioSurfaceHigh
 import com.sarim.sfxvault.ui.theme.StudioTextMuted
 import com.sarim.sfxvault.ui.theme.StudioTextPrimary
+import java.util.Locale
 
 private val QUICK_TAGS = listOf(
     "Whoosh", "Impact", "Riser", "UI Click", "Glitch", "Horror", "Thunder", "Foley", "Boom", "Chime"
@@ -104,11 +107,20 @@ private val FOLDER_PRESETS = listOf(
     "General", "Whooshes", "Impacts", "Risers", "UI", "Ambience", "Horror", "Foley"
 )
 
+private val FREE_SFX_DIRECTORY = listOf(
+    "Mixkit SFX (Free, No Signup)" to "https://mixkit.co/free-sound-effects/",
+    "Pixabay Sound Effects (Free)" to "https://pixabay.com/sound-effects/",
+    "Kenney Audio Packs (CC0)" to "https://kenney.nl/assets/category:Audio",
+    "ZapSplat (160k+ Free SFX)" to "https://www.zapsplat.com/",
+    "OpenGameArt Audio (CC0/CC)" to "https://opengameart.org/art-search-advanced?field_art_type_tid%5B%5D=13"
+)
+
 @Composable
 fun SfxVaultApp(vm: SfxViewModel = viewModel()) {
     val uiState by vm.uiState.collectAsState()
     val playback by vm.playbackState.collectAsState()
-    val apiKey by vm.freesoundApiKey.collectAsState()
+    val freesoundKey by vm.freesoundApiKey.collectAsState()
+    val sfxMintKey by vm.sfxMintApiKey.collectAsState()
     val defaultCategory by vm.defaultCategory.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -167,7 +179,7 @@ fun SfxVaultApp(vm: SfxViewModel = viewModel()) {
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Rounded.Tune, contentDescription = "URL & Settings") },
+                        icon = { Icon(Icons.Rounded.Tune, contentDescription = "URL & Setup") },
                         label = { Text("URL & Setup") },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = StudioEmerald,
@@ -209,9 +221,11 @@ fun SfxVaultApp(vm: SfxViewModel = viewModel()) {
                     }
                 )
                 2 -> SetupAndUrlScreen(
-                    currentApiKey = apiKey,
+                    currentFreesoundKey = freesoundKey,
+                    currentSfxMintKey = sfxMintKey,
                     currentCategory = defaultCategory,
-                    onSaveApiKey = vm::saveApiKey,
+                    onSaveFreesoundKey = vm::saveFreesoundApiKey,
+                    onSaveSfxMintKey = vm::saveSfxMintApiKey,
                     onSaveCategory = vm::saveDefaultCategory,
                     onDirectDownload = vm::downloadDirectUrl
                 )
@@ -258,7 +272,7 @@ private fun ExploreScreen(
                     color = StudioTextPrimary
                 )
                 Text(
-                    text = "Search, preview & direct-save SFX to Downloads/SFX",
+                    text = "5 free SFX engines • Direct save to Downloads/SFX",
                     fontSize = 12.sp,
                     color = StudioTextMuted
                 )
@@ -305,7 +319,14 @@ private fun ExploreScreen(
 
         // Source + CC0 Filter Row
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val sources = listOf(SfxSource.ALL, SfxSource.WIKIMEDIA, SfxSource.ARCHIVE, SfxSource.FREESOUND)
+            val sources = listOf(
+                SfxSource.ALL,
+                SfxSource.OPENVERSE,
+                SfxSource.SFXMINT,
+                SfxSource.WIKIMEDIA,
+                SfxSource.ARCHIVE,
+                SfxSource.FREESOUND
+            )
             items(sources) { src ->
                 FilterChip(
                     selected = uiState.selectedSource == src,
@@ -404,7 +425,7 @@ private fun ExploreScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Tap a category below to search instantly across free audio libraries.",
+                    text = "Searches Openverse, SFXMint, Wikimedia & Archive.org with zero API keys.",
                     color = StudioTextMuted,
                     fontSize = 12.sp
                 )
@@ -474,7 +495,6 @@ private fun SfxResultCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Play / Pause Circle
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -654,13 +674,17 @@ private fun LibraryScreen(
 
 @Composable
 private fun SetupAndUrlScreen(
-    currentApiKey: String,
+    currentFreesoundKey: String,
+    currentSfxMintKey: String,
     currentCategory: String,
-    onSaveApiKey: (String) -> Unit,
+    onSaveFreesoundKey: (String) -> Unit,
+    onSaveSfxMintKey: (String) -> Unit,
     onSaveCategory: (String) -> Unit,
     onDirectDownload: (url: String, name: String, category: String) -> Unit
 ) {
-    var apiKeyInput by remember(currentApiKey) { mutableStateOf(currentApiKey) }
+    val context = LocalContext.current
+    var freesoundInput by remember(currentFreesoundKey) { mutableStateOf(currentFreesoundKey) }
+    var sfxMintInput by remember(currentSfxMintKey) { mutableStateOf(currentSfxMintKey) }
     var directUrl by remember { mutableStateOf("") }
     var directName by remember { mutableStateOf("") }
     var selectedFolder by remember(currentCategory) { mutableStateOf(currentCategory) }
@@ -754,7 +778,7 @@ private fun SetupAndUrlScreen(
             }
         }
 
-        // Freesound API Key Card
+        // Optional API Keys Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -762,30 +786,85 @@ private fun SetupAndUrlScreen(
                 border = BorderStroke(1.dp, StudioBorder)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Freesound API Key (600,000+ SFX)", color = StudioTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Optional Free API Keys", color = StudioTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Wikimedia & Archive.org work without a key. For the full Freesound library, get a free token at freesound.org/apiv2/apply/ and paste it here.",
+                        "Openverse, Wikimedia, Archive.org & SFXMint search work without keys. Add free keys below to unlock direct Freesound search (600k+ SFX) and SFXMint downloads.",
                         color = StudioTextMuted,
                         fontSize = 12.sp
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { apiKeyInput = it },
+                        value = freesoundInput,
+                        onValueChange = { freesoundInput = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Freesound API Token") },
+                        label = { Text("Freesound API Token (freesound.org/apiv2/apply)") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = { onSaveApiKey(apiKeyInput) },
+                        onClick = { onSaveFreesoundKey(freesoundInput) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = StudioSurfaceHigh, contentColor = StudioEmerald),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Save API Key", fontWeight = FontWeight.SemiBold)
+                        Text("Save Freesound Key", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = sfxMintInput,
+                        onValueChange = { sfxMintInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("SFXMint API Key (optional, sfxmint.com)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { onSaveSfxMintKey(sfxMintInput) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioSurfaceHigh, contentColor = StudioEmerald),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Save SFXMint Key", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Quick Free Web SFX Libraries Directory
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = StudioSurface),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, StudioBorder)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("More Free SFX Libraries (Web)", color = StudioTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        "Open these royalty-free sites in your browser for extra curated packs:",
+                        color = StudioTextMuted,
+                        fontSize = 12.sp
+                    )
+                    FREE_SFX_DIRECTORY.forEach { (label, url) ->
+                        Surface(
+                            color = StudioSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, color = StudioTextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = "Open", tint = StudioEmerald, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -874,12 +953,12 @@ private fun formatSeconds(sec: Double): String {
     val total = sec.toInt().coerceAtLeast(0)
     val m = total / 60
     val s = total % 60
-    return if (m > 0) "${m}m ${s}s" else "${String.format(java.util.Locale.US, "%.1f", sec)}s"
+    return if (m > 0) "${m}m ${s}s" else "${String.format(Locale.US, "%.1f", sec)}s"
 }
 
 private fun formatMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val m = totalSec / 60
     val s = totalSec % 60
-    return String.format(java.util.Locale.US, "%d:%02d", m, s)
+    return String.format(Locale.US, "%d:%02d", m, s)
 }

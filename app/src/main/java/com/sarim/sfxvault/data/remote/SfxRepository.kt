@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -44,6 +45,28 @@ class SfxRepository(
         val notices = mutableListOf<String>()
 
         val rawResults: List<SfxItem> = coroutineScope {
+            val openverseDeferred = if (source == SfxSource.ALL || source == SfxSource.OPENVERSE) {
+                async {
+                    runCatching {
+                        searchOpenverse(cleanQuery, cc0Only)
+                    }.getOrElse {
+                        notices += "Openverse: ${it.message ?: "request failed"}"
+                        emptyList()
+                    }
+                }
+            } else null
+
+            val sfxMintDeferred = if (source == SfxSource.ALL || source == SfxSource.SFXMINT) {
+                async {
+                    runCatching {
+                        searchSfxMint(cleanQuery, durationFilter)
+                    }.getOrElse {
+                        notices += "SFXMint: ${it.message ?: "request failed"}"
+                        emptyList()
+                    }
+                }
+            } else null
+
             val freesoundDeferred = if (source == SfxSource.ALL || source == SfxSource.FREESOUND) {
                 if (freesoundApiKey.isNotBlank()) {
                     async {
@@ -56,7 +79,7 @@ class SfxRepository(
                     }
                 } else {
                     if (source == SfxSource.FREESOUND) {
-                        notices += "Add a free Freesound API key in URL & Settings to search 600k+ Freesound SFX."
+                        notices += "Add a free Freesound API key in URL & Setup (or use Openverse which searches Freesound without a key)."
                     }
                     null
                 }
@@ -85,6 +108,8 @@ class SfxRepository(
             } else null
 
             buildList {
+                openverseDeferred?.await()?.let { addAll(it) }
+                sfxMintDeferred?.await()?.let { addAll(it) }
                 freesoundDeferred?.await()?.let { addAll(it) }
                 wikimediaDeferred?.await()?.let { addAll(it) }
                 archiveDeferred?.await()?.let { addAll(it) }
@@ -104,6 +129,140 @@ class SfxRepository(
         }
 
         SearchOutcome(items = filtered, notices = notices)
+    }
+
+    /**
+     * Openverse Audio API — 100% free, zero API key required.
+     * Indexes Freesound, Wikimedia, and Jamendo CC-licensed sound effects.
+     */
+    private fun searchOpenverse(query: String, cc0Only: Boolean): List<SfxItem> {
+        val urlBuilder = "https://api.openverse.org/v1/audio/".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("category", "sound_effect")
+            .addQueryParameter("page_size", "20")
+
+        if (cc0Only) {
+            urlBuilder.addQueryParameter("license", "cc0,pdm")
+        }
+
+        val request = Request.Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", MediaStoreSaver.USER_AGENT)
+            .build()
+
+        httpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+            val results = root["results"]?.jsonArray ?: return emptyList()
+
+            return results.mapNotNull { elem ->
+                val obj = elem.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val directUrl = obj["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                    ?.removeSuffix(".wav")?.removeSuffix(".mp3")?.removeSuffix(".ogg")
+                    ?: "Openverse SFX"
+                val creator = obj["creator"]?.jsonPrimitive?.contentOrNull ?: "Openverse"
+                val provider = obj["provider"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val durationMs = obj["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                val licenseRaw = obj["license"]?.jsonPrimitive?.contentOrNull?.uppercase() ?: "CC"
+                val isCc0 = licenseRaw == "CC0" || licenseRaw == "PDM"
+                val filetype = obj["filetype"]?.jsonPrimitive?.contentOrNull?.lowercase()
+                    ?: directUrl.substringAfterLast('.', "mp3").substringBefore('?').lowercase()
+                val safeExt = if (filetype in listOf("mp3", "wav", "ogg", "oga", "flac", "m4a")) filetype else "mp3"
+                val attribution = obj["attribution"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val landingUrl = obj["foreign_landing_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+                SfxItem(
+                    id = "ov_$id",
+                    title = title,
+                    author = if (provider.isNotBlank()) "$creator ($provider)" else creator,
+                    source = SfxSource.OPENVERSE.displayName,
+                    durationSec = durationMs / 1000.0,
+                    license = if (isCc0) "CC0" else "CC $licenseRaw",
+                    isCc0 = isCc0,
+                    previewUrl = directUrl,
+                    downloadUrl = directUrl,
+                    mimeType = when (safeExt) {
+                        "wav" -> "audio/wav"
+                        "ogg", "oga" -> "audio/ogg"
+                        "flac" -> "audio/flac"
+                        else -> "audio/mpeg"
+                    },
+                    fileExtension = safeExt,
+                    tags = listOfNotNull(provider.ifBlank { null }, safeExt),
+                    pageUrl = landingUrl,
+                    attributionOverride = attribution
+                )
+            }
+        }
+    }
+
+    /**
+     * SFXMint API — 10,300+ crisp CC0 sound effects for video editing, UI, impacts, and games.
+     * Keyless search & MP3 preview; optional free API token in Settings unlocks higher download quota.
+     */
+    private fun searchSfxMint(query: String, durationFilter: DurationFilter): List<SfxItem> {
+        val urlBuilder = "https://sfxmint.com/api/v1/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("limit", "15")
+            .addQueryParameter("format", "mp3")
+
+        durationFilter.maxSec?.let { maxS ->
+            urlBuilder.addQueryParameter("max_duration_ms", (maxS * 1000).toInt().toString())
+        }
+
+        val request = Request.Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", MediaStoreSaver.USER_AGENT)
+            .build()
+
+        httpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            val rootElem = json.parseToJsonElement(resp.body?.string().orEmpty())
+            val arr: JsonArray = when (rootElem) {
+                is JsonArray -> rootElem
+                is JsonObject -> rootElem["results"]?.jsonArray
+                    ?: rootElem["sounds"]?.jsonArray
+                    ?: rootElem["items"]?.jsonArray
+                    ?: return emptyList()
+                else -> return emptyList()
+            }
+
+            return arr.mapNotNull { elem ->
+                val obj = elem.jsonObject
+                val slug = obj["slug"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["id"]?.jsonPrimitive?.contentOrNull
+                    ?: return@mapNotNull null
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["name"]?.jsonPrimitive?.contentOrNull
+                    ?: slug.replace('-', ' ').replace('_', ' ')
+                val mp3Url = obj["mp3_url"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["preview_url"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["url"]?.jsonPrimitive?.contentOrNull
+                    ?: "https://sfxmint.com/dl/$slug.mp3"
+                val durationMs = obj["duration_ms"]?.jsonPrimitive?.doubleOrNull
+                    ?: ((obj["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 1000.0)
+                val pageUrl = obj["page_url"]?.jsonPrimitive?.contentOrNull
+                    ?: "https://sfxmint.com/sound/$slug"
+
+                SfxItem(
+                    id = "sm_$slug",
+                    title = title,
+                    author = "SFXMint CC0",
+                    source = SfxSource.SFXMINT.displayName,
+                    durationSec = durationMs / 1000.0,
+                    license = "CC0",
+                    isCc0 = true,
+                    previewUrl = mp3Url,
+                    downloadUrl = mp3Url,
+                    mimeType = "audio/mpeg",
+                    fileExtension = "mp3",
+                    tags = listOf("cc0", "sfxmint"),
+                    pageUrl = pageUrl
+                )
+            }
+        }
     }
 
     private fun searchFreesound(
@@ -126,10 +285,7 @@ class SfxRepository(
             .addQueryParameter("query", query)
             .addQueryParameter("token", apiKey)
             .addQueryParameter("page_size", "25")
-            .addQueryParameter(
-                "fields",
-                "id,name,username,duration,license,previews,tags,url"
-            )
+            .addQueryParameter("fields", "id,name,username,duration,license,previews,tags,url")
 
         if (filters.isNotEmpty()) {
             urlBuilder.addQueryParameter("filter", filters.joinToString(" "))
@@ -144,8 +300,7 @@ class SfxRepository(
             if (!resp.isSuccessful) {
                 throw IllegalStateException("HTTP ${resp.code} (check API key)")
             }
-            val body = resp.body?.string().orEmpty()
-            val root = json.parseToJsonElement(body).jsonObject
+            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
             val results = root["results"]?.jsonArray ?: return emptyList()
 
             return results.mapNotNull { elem ->
@@ -198,7 +353,7 @@ class SfxRepository(
             .addQueryParameter("generator", "search")
             .addQueryParameter("gsrnamespace", "6")
             .addQueryParameter("gsrsearch", "filetype:audio $query")
-            .addQueryParameter("gsrlimit", "20")
+            .addQueryParameter("gsrlimit", "15")
             .addQueryParameter("prop", "imageinfo")
             .addQueryParameter("iiprop", "url|mime|size|extmetadata|mediatype")
             .addQueryParameter("format", "json")
@@ -211,8 +366,7 @@ class SfxRepository(
 
         httpClient.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-            val body = resp.body?.string().orEmpty()
-            val root = json.parseToJsonElement(body).jsonObject
+            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
             val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return emptyList()
 
             return pages.values.mapNotNull { pageElem ->
@@ -319,7 +473,6 @@ class SfxRepository(
                         }
                         val lengthStr = f["length"]?.jsonPrimitive?.contentOrNull
                         val duration = parseArchiveLength(lengthStr)
-                        // Skip long podcasts/albums > 60s when searching for SFX
                         if (duration > 60.0) continue
 
                         val ext = lower.substringAfterLast('.')
@@ -354,7 +507,7 @@ class SfxRepository(
         return items
     }
 
-    private fun extractFirstString(element: kotlinx.serialization.json.JsonElement?): String? {
+    private fun extractFirstString(element: JsonElement?): String? {
         if (element == null) return null
         return when (element) {
             is JsonArray -> element.firstOrNull()?.jsonPrimitive?.contentOrNull

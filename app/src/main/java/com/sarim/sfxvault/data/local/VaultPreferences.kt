@@ -27,11 +27,16 @@ class VaultPreferences(private val context: Context) {
 
     companion object {
         private val KEY_FREESOUND_API = stringPreferencesKey("freesound_api_key")
+        private val KEY_SFXMINT_API = stringPreferencesKey("sfxmint_api_key")
         private val KEY_DEFAULT_CATEGORY = stringPreferencesKey("default_category")
     }
 
     val freesoundApiKey: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_FREESOUND_API].orEmpty()
+    }
+
+    val sfxMintApiKey: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SFXMINT_API].orEmpty()
     }
 
     val defaultCategory: Flow<String> = context.dataStore.data.map { prefs ->
@@ -41,6 +46,12 @@ class VaultPreferences(private val context: Context) {
     suspend fun saveFreesoundApiKey(key: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_FREESOUND_API] = key.trim()
+        }
+    }
+
+    suspend fun saveSfxMintApiKey(key: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SFXMINT_API] = key.trim()
         }
     }
 
