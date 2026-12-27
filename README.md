@@ -1,4 +1,4 @@
-# SfxVault (v1.1.0)
+# SfxVault (v1.1.1)
 
 Android (Kotlin + Jetpack Compose) sound effects search, instant preview, and direct downloader app built for GitHub Actions CI.
 

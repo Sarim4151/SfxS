@@ -273,7 +273,7 @@ class SfxRepository(
     ): List<SfxItem> {
         val filters = mutableListOf<String>()
         if (cc0Only) {
-            filters += "license:"Creative Commons 0""
+            filters += "license:\"Creative Commons 0\""
         }
         if (durationFilter != DurationFilter.ANY) {
             val min = durationFilter.minSec?.toString() ?: "0"
@@ -420,7 +420,7 @@ class SfxRepository(
     }
 
     private fun searchInternetArchive(query: String): List<SfxItem> {
-        val q = "($query) AND mediatype:(audio) AND (subject:("sound effects") OR subject:(sfx) OR title:(sound) OR description:(sfx))"
+        val q = "($query) AND mediatype:(audio) AND (subject:(\"sound effects\") OR subject:(sfx) OR title:(sound) OR description:(sfx))"
         val searchUrl = "https://archive.org/advancedsearch.php".toHttpUrl().newBuilder()
             .addQueryParameter("q", q)
             .addQueryParameter("fl[]", "identifier")

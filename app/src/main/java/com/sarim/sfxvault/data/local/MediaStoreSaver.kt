@@ -145,7 +145,7 @@ class MediaStoreSaver(
     private fun sanitizeSegment(raw: String): String {
         return raw.replace(Regex("[^a-zA-Z0-9._ -]"), "")
             .trim()
-            .replace(Regex("\s+"), "_")
+            .replace(Regex("\\s+"), "_")
     }
 
     companion object {
